@@ -1,0 +1,677 @@
+#include "stm32l4xx.h"
+// ─── SSD1306 ───────────────────────────────────────────────
+#define SSD1306_ADDR  0x3C
+#define WIDTH         128
+#define HEIGHT        64
+#define I2C_TIMEOUT   100000
+
+// ─── 5x7 Font ──────────────────────────────────────────────
+static const uint8_t font5x7[][5] = {
+    {0x00,0x00,0x00,0x00,0x00},{0x00,0x00,0x5F,0x00,0x00},{0x00,0x07,0x00,0x07,0x00},
+    {0x14,0x7F,0x14,0x7F,0x14},{0x24,0x2A,0x7F,0x2A,0x12},{0x23,0x13,0x08,0x64,0x62},
+    {0x36,0x49,0x55,0x22,0x50},{0x00,0x05,0x03,0x00,0x00},{0x00,0x1C,0x22,0x41,0x00},
+    {0x00,0x41,0x22,0x1C,0x00},{0x08,0x2A,0x1C,0x2A,0x08},{0x08,0x08,0x3E,0x08,0x08},
+    {0x00,0x50,0x30,0x00,0x00},{0x08,0x08,0x08,0x08,0x08},{0x00,0x60,0x60,0x00,0x00},
+    {0x20,0x10,0x08,0x04,0x02},{0x3E,0x51,0x49,0x45,0x3E},{0x00,0x42,0x7F,0x40,0x00},
+    {0x42,0x61,0x51,0x49,0x46},{0x21,0x41,0x45,0x4B,0x31},{0x18,0x14,0x12,0x7F,0x10},
+    {0x27,0x45,0x45,0x45,0x39},{0x3C,0x4A,0x49,0x49,0x30},{0x01,0x71,0x09,0x05,0x03},
+    {0x36,0x49,0x49,0x49,0x36},{0x06,0x49,0x49,0x29,0x1E},{0x00,0x36,0x36,0x00,0x00},
+    {0x00,0x56,0x36,0x00,0x00},{0x00,0x08,0x14,0x22,0x41},{0x14,0x14,0x14,0x14,0x14},
+    {0x41,0x22,0x14,0x08,0x00},{0x02,0x01,0x51,0x09,0x06},{0x32,0x49,0x79,0x41,0x3E},
+    {0x7E,0x11,0x11,0x11,0x7E},{0x7F,0x49,0x49,0x49,0x36},{0x3E,0x41,0x41,0x41,0x22},
+    {0x7F,0x41,0x41,0x22,0x1C},{0x7F,0x49,0x49,0x49,0x41},{0x7F,0x09,0x09,0x01,0x01},
+    {0x3E,0x41,0x41,0x51,0x32},{0x7F,0x08,0x08,0x08,0x7F},{0x00,0x41,0x7F,0x41,0x00},
+    {0x20,0x40,0x41,0x3F,0x01},{0x7F,0x08,0x14,0x22,0x41},{0x7F,0x40,0x40,0x40,0x40},
+    {0x7F,0x02,0x04,0x02,0x7F},{0x7F,0x04,0x08,0x10,0x7F},{0x3E,0x41,0x41,0x41,0x3E},
+    {0x7F,0x09,0x09,0x09,0x06},{0x3E,0x41,0x51,0x21,0x5E},{0x7F,0x09,0x19,0x29,0x46},
+    {0x46,0x49,0x49,0x49,0x31},{0x01,0x01,0x7F,0x01,0x01},{0x3F,0x40,0x40,0x40,0x3F},
+    {0x1F,0x20,0x40,0x20,0x1F},{0x7F,0x20,0x18,0x20,0x7F},{0x63,0x14,0x08,0x14,0x63},
+    {0x03,0x04,0x78,0x04,0x03},{0x61,0x51,0x49,0x45,0x43},{0x00,0x00,0x7F,0x41,0x41},
+    {0x02,0x04,0x08,0x10,0x20},{0x41,0x41,0x7F,0x00,0x00},{0x04,0x02,0x01,0x02,0x04},
+    {0x40,0x40,0x40,0x40,0x40},{0x00,0x01,0x02,0x04,0x00},{0x20,0x54,0x54,0x54,0x78},
+    {0x7F,0x48,0x44,0x44,0x38},{0x38,0x44,0x44,0x44,0x20},{0x38,0x44,0x44,0x48,0x7F},
+    {0x38,0x54,0x54,0x54,0x18},{0x08,0x7E,0x09,0x01,0x02},{0x08,0x14,0x54,0x54,0x3C},
+    {0x7F,0x08,0x04,0x04,0x78},{0x00,0x44,0x7D,0x40,0x00},{0x20,0x40,0x44,0x3D,0x00},
+    {0x00,0x7F,0x10,0x28,0x44},{0x00,0x41,0x7F,0x40,0x00},{0x7C,0x04,0x18,0x04,0x78},
+    {0x7C,0x08,0x04,0x04,0x78},{0x38,0x44,0x44,0x44,0x38},{0x7C,0x14,0x14,0x14,0x08},
+    {0x08,0x14,0x14,0x18,0x7C},{0x7C,0x08,0x04,0x04,0x08},{0x48,0x54,0x54,0x54,0x20},
+    {0x04,0x3F,0x44,0x40,0x20},{0x3C,0x40,0x40,0x20,0x7C},{0x1C,0x20,0x40,0x20,0x1C},
+    {0x3C,0x40,0x30,0x40,0x3C},{0x44,0x28,0x10,0x28,0x44},{0x0C,0x50,0x50,0x50,0x3C},
+    {0x44,0x64,0x54,0x4C,0x44},{0x00,0x08,0x36,0x41,0x00},{0x00,0x00,0x7F,0x00,0x00},
+    {0x00,0x41,0x36,0x08,0x00},{0x08,0x08,0x2A,0x1C,0x08}
+};
+
+static uint8_t framebuffer[WIDTH * HEIGHT / 8];
+
+// ─── LED on PB3 (NUCLEO-L432KC built-in LED) ───────────────
+static void led_init(void) {
+    RCC->AHB2ENR |= RCC_AHB2ENR_GPIOBEN;
+    GPIOB->MODER &= ~GPIO_MODER_MODE3;
+    GPIOB->MODER |=  GPIO_MODER_MODE3_0;
+    GPIOB->ODR   &= ~GPIO_ODR_OD3;
+}
+
+static void led_blink(int count) {
+    for (int i = 0; i < count; i++) {
+        GPIOB->ODR |=  GPIO_ODR_OD3;
+        for (volatile uint32_t j = 0; j < 400000; j++);
+        GPIOB->ODR &= ~GPIO_ODR_OD3;
+        for (volatile uint32_t j = 0; j < 400000; j++);
+    }
+}
+
+// ─── Delay ─────────────────────────────────────────────────
+static void delay_ms(uint32_t ms) {
+    for (uint32_t i = 0; i < ms; i++)
+        for (volatile uint32_t j = 0; j < 4000; j++);
+}
+
+// ─── Clock Init (HSI 16 MHz) ───────────────────────────────
+static void clock_init(void) {
+    RCC->APB1ENR1 |= RCC_APB1ENR1_PWREN;
+    PWR->CR1 &= ~PWR_CR1_VOS;
+    PWR->CR1 |=  PWR_CR1_VOS_0;
+
+    FLASH->ACR &= ~FLASH_ACR_LATENCY;
+    FLASH->ACR |=  FLASH_ACR_LATENCY_0WS;
+    while ((FLASH->ACR & FLASH_ACR_LATENCY) != FLASH_ACR_LATENCY_0WS);
+
+    RCC->CR |= RCC_CR_HSION;
+    while (!(RCC->CR & RCC_CR_HSIRDY));
+
+    RCC->CFGR &= ~RCC_CFGR_SW;
+    RCC->CFGR |=  RCC_CFGR_SW_HSI;
+    while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_HSI);
+
+    RCC->CCIPR &= ~RCC_CCIPR_I2C1SEL;
+}
+
+// ─── I2C Bus Recovery ──────────────────────────────────────
+static void i2c_bus_recovery(void) {
+    I2C1->CR1 &= ~I2C_CR1_PE;
+
+    GPIOB->MODER &= ~GPIO_MODER_MODE6;
+    GPIOB->MODER |=  GPIO_MODER_MODE6_0;
+    for (int i = 0; i < 9; i++) {
+        GPIOB->ODR |=  GPIO_ODR_OD6;
+        delay_ms(2);
+        GPIOB->ODR &= ~GPIO_ODR_OD6;
+        delay_ms(2);
+    }
+    GPIOB->MODER &= ~GPIO_MODER_MODE7;
+    GPIOB->MODER |=  GPIO_MODER_MODE7_0;
+    GPIOB->ODR   &= ~GPIO_ODR_OD7;
+    GPIOB->ODR   |=  GPIO_ODR_OD6;
+    delay_ms(2);
+    GPIOB->ODR   |=  GPIO_ODR_OD7;
+    delay_ms(2);
+
+    GPIOB->MODER &= ~GPIO_MODER_MODE6;
+    GPIOB->MODER |=  GPIO_MODER_MODE6_1;
+    GPIOB->AFR[0] &= ~GPIO_AFRL_AFSEL6;
+    GPIOB->AFR[0] |= (4U << GPIO_AFRL_AFSEL6_Pos);
+
+    GPIOB->MODER &= ~GPIO_MODER_MODE7;
+    GPIOB->MODER |=  GPIO_MODER_MODE7_1;
+    GPIOB->AFR[0] &= ~GPIO_AFRL_AFSEL7;
+    GPIOB->AFR[0] |= (4U << GPIO_AFRL_AFSEL7_Pos);
+
+    I2C1->CR1 |= I2C_CR1_PE;
+    delay_ms(5);
+}
+
+// ─── I2C1 Init (PB6=SCL, PB7=SDA, AF4) ────────────────────
+static void i2c_init(void) {
+    RCC->AHB2ENR  |= RCC_AHB2ENR_GPIOBEN;
+    RCC->APB1ENR1 |= RCC_APB1ENR1_I2C1EN;
+    delay_ms(2);
+
+    GPIOB->MODER   &= ~GPIO_MODER_MODE6;
+    GPIOB->MODER   |=  GPIO_MODER_MODE6_1;
+    GPIOB->AFR[0]  &= ~GPIO_AFRL_AFSEL6;
+    GPIOB->AFR[0]  |= (4U << GPIO_AFRL_AFSEL6_Pos);
+    GPIOB->OTYPER  |=  GPIO_OTYPER_OT6;
+    GPIOB->OSPEEDR |=  GPIO_OSPEEDR_OSPEED6;
+    GPIOB->PUPDR   &= ~GPIO_PUPDR_PUPD6;
+    GPIOB->PUPDR   |=  GPIO_PUPDR_PUPD6_0;
+
+    GPIOB->MODER   &= ~GPIO_MODER_MODE7;
+    GPIOB->MODER   |=  GPIO_MODER_MODE7_1;
+    GPIOB->AFR[0]  &= ~GPIO_AFRL_AFSEL7;
+    GPIOB->AFR[0]  |= (4U << GPIO_AFRL_AFSEL7_Pos);
+    GPIOB->OTYPER  |=  GPIO_OTYPER_OT7;
+    GPIOB->OSPEEDR |=  GPIO_OSPEEDR_OSPEED7;
+    GPIOB->PUPDR   &= ~GPIO_PUPDR_PUPD7;
+    GPIOB->PUPDR   |=  GPIO_PUPDR_PUPD7_0;
+
+    I2C1->CR1    &= ~I2C_CR1_PE;
+    I2C1->TIMINGR = 0x30420F13;
+    I2C1->CR1    |=  I2C_CR1_PE;
+    delay_ms(2);
+
+    i2c_bus_recovery();
+}
+
+// ─── I2C Write ─────────────────────────────────────────────
+static uint8_t i2c_write(uint8_t addr, uint8_t *data, uint8_t len) {
+    uint32_t timeout = I2C_TIMEOUT;
+    while (I2C1->ISR & I2C_ISR_BUSY) {
+        if (--timeout == 0) { i2c_bus_recovery(); return 1; }
+    }
+
+    I2C1->CR2 = (uint32_t)(addr << 1)
+              | ((uint32_t)len << I2C_CR2_NBYTES_Pos)
+              | I2C_CR2_AUTOEND;
+    I2C1->CR2 |= I2C_CR2_START;
+
+    for (uint8_t i = 0; i < len; i++) {
+        timeout = I2C_TIMEOUT;
+        while (!(I2C1->ISR & (I2C_ISR_TXIS | I2C_ISR_NACKF))) {
+            if (--timeout == 0) {
+                I2C1->CR2 |= I2C_CR2_STOP;
+                timeout = I2C_TIMEOUT;
+                while (!(I2C1->ISR & I2C_ISR_STOPF)) {
+                    if (--timeout == 0) { i2c_bus_recovery(); return 1; }
+                }
+                I2C1->ICR |= I2C_ICR_STOPCF;
+                return 1;
+            }
+        }
+        if (I2C1->ISR & I2C_ISR_NACKF) {
+            I2C1->ICR |= I2C_ICR_NACKCF;
+            timeout = I2C_TIMEOUT;
+            while (!(I2C1->ISR & I2C_ISR_STOPF)) {
+                if (--timeout == 0) { i2c_bus_recovery(); return 1; }
+            }
+            I2C1->ICR |= I2C_ICR_STOPCF;
+            return 1;
+        }
+        I2C1->TXDR = data[i];
+    }
+
+    timeout = I2C_TIMEOUT;
+    while (!(I2C1->ISR & I2C_ISR_STOPF)) {
+        if (--timeout == 0) { i2c_bus_recovery(); return 1; }
+    }
+    I2C1->ICR |= I2C_ICR_STOPCF;
+    return 0;
+}
+
+/* ════════════════════════════════════════════════════════════
+   ▼▼▼ NEW: generic I2C register READ (needed for BMP280) ▼▼▼
+   Two-phase transaction: write reg addr with NOSTOP (wait TC),
+   then repeated START with RD_WRN + AUTOEND to clock the reply.
+   ════════════════════════════════════════════════════════════ */
+static uint8_t i2c_read(uint8_t addr, uint8_t reg, uint8_t *buf, uint8_t len) {
+    uint32_t timeout = I2C_TIMEOUT;
+    while (I2C1->ISR & I2C_ISR_BUSY) {
+        if (--timeout == 0) { i2c_bus_recovery(); return 1; }
+    }
+
+    // Phase 1: send register address, no STOP (NOSTOP is implicit — AUTOEND not set)
+    I2C1->CR2 = (uint32_t)(addr << 1)
+              | (1U << I2C_CR2_NBYTES_Pos);
+    I2C1->CR2 |= I2C_CR2_START;
+
+    timeout = I2C_TIMEOUT;
+    while (!(I2C1->ISR & (I2C_ISR_TXIS | I2C_ISR_NACKF))) {
+        if (--timeout == 0) { i2c_bus_recovery(); return 1; }
+    }
+    if (I2C1->ISR & I2C_ISR_NACKF) {
+        I2C1->ICR |= I2C_ICR_NACKCF;
+        timeout = I2C_TIMEOUT;
+        while (!(I2C1->ISR & I2C_ISR_STOPF)) {
+            if (--timeout == 0) { i2c_bus_recovery(); return 1; }
+        }
+        I2C1->ICR |= I2C_ICR_STOPCF;
+        return 1;
+    }
+    I2C1->TXDR = reg;
+
+    timeout = I2C_TIMEOUT;
+    while (!(I2C1->ISR & I2C_ISR_TC)) {          // wait transfer complete (NOSTOP)
+        if (--timeout == 0) { i2c_bus_recovery(); return 1; }
+    }
+
+    // Phase 2: repeated START, read len bytes, AUTOEND generates STOP
+    I2C1->CR2 = (uint32_t)(addr << 1)
+              | ((uint32_t)len << I2C_CR2_NBYTES_Pos)
+              | I2C_CR2_RD_WRN
+              | I2C_CR2_AUTOEND;
+    I2C1->CR2 |= I2C_CR2_START;
+
+    for (uint8_t i = 0; i < len; i++) {
+        timeout = I2C_TIMEOUT;
+        while (!(I2C1->ISR & I2C_ISR_RXNE)) {
+            if (--timeout == 0) { i2c_bus_recovery(); return 1; }
+        }
+        buf[i] = (uint8_t)I2C1->RXDR;
+    }
+
+    timeout = I2C_TIMEOUT;
+    while (!(I2C1->ISR & I2C_ISR_STOPF)) {
+        if (--timeout == 0) { i2c_bus_recovery(); return 1; }
+    }
+    I2C1->ICR |= I2C_ICR_STOPCF;
+    return 0;
+}
+/* ▲▲▲ END generic I2C read ▲▲▲ */
+
+// ─── SSD1306 Helpers ───────────────────────────────────────
+static void ssd1306_cmd(uint8_t cmd) {
+    uint8_t buf[2] = {0x00, cmd};
+    i2c_write(SSD1306_ADDR, buf, 2);
+}
+
+static void ssd1306_data(uint8_t *data, uint8_t len) {
+    uint8_t buf[129];
+    buf[0] = 0x40;
+    for (uint8_t i = 0; i < len; i++) buf[i + 1] = data[i];
+    i2c_write(SSD1306_ADDR, buf, len + 1);
+}
+
+// ─── SSD1306 Init ──────────────────────────────────────────
+static void ssd1306_init(void) {
+    delay_ms(500);
+
+    ssd1306_cmd(0xAE);
+
+    ssd1306_cmd(0xD5); ssd1306_cmd(0x80);
+    ssd1306_cmd(0xA8); ssd1306_cmd(0x3F);
+    ssd1306_cmd(0xD3); ssd1306_cmd(0x00);
+    ssd1306_cmd(0x40);
+    ssd1306_cmd(0x8D); ssd1306_cmd(0x14);
+    ssd1306_cmd(0x20); ssd1306_cmd(0x00);
+    ssd1306_cmd(0xA1);
+    ssd1306_cmd(0xC8);
+    ssd1306_cmd(0xDA); ssd1306_cmd(0x12);
+    ssd1306_cmd(0x81); ssd1306_cmd(0x7F);
+    ssd1306_cmd(0xD9); ssd1306_cmd(0xF1);
+    ssd1306_cmd(0xDB); ssd1306_cmd(0x40);
+    ssd1306_cmd(0xA4);
+    ssd1306_cmd(0xA6);
+
+    delay_ms(100);
+    ssd1306_cmd(0xAF);
+    delay_ms(100);
+}
+
+// ─── Framebuffer ───────────────────────────────────────────
+static void fb_clear(void) {
+    for (uint16_t i = 0; i < sizeof(framebuffer); i++)
+        framebuffer[i] = 0;
+}
+
+static void fb_draw_char(uint8_t x, uint8_t y, char c) {
+    if (c < 32 || c > 126) c = '?';
+    uint8_t idx  = (uint8_t)(c - 32);
+    uint8_t page = y / 8;
+    for (uint8_t col = 0; col < 5; col++) {
+        if (x + col < WIDTH)
+            framebuffer[x + col + page * WIDTH] = font5x7[idx][col];
+    }
+    if (x + 5 < WIDTH)
+        framebuffer[x + 5 + page * WIDTH] = 0x00;
+}
+
+static void fb_draw_string(uint8_t x, uint8_t y, const char *str) {
+    while (*str) {
+        fb_draw_char(x, y, *str++);
+        x += 6;
+        if (x > WIDTH - 6) break;
+    }
+}
+
+static void ssd1306_refresh(void) {
+    ssd1306_cmd(0x21); ssd1306_cmd(0x00); ssd1306_cmd(WIDTH - 1);
+    ssd1306_cmd(0x22); ssd1306_cmd(0x00); ssd1306_cmd(0x07);
+
+    for (uint16_t i = 0; i < sizeof(framebuffer); i += 128) {
+        uint8_t chunk = (sizeof(framebuffer) - i < 128)
+                        ? (uint8_t)(sizeof(framebuffer) - i)
+                        : 128;
+        ssd1306_data(&framebuffer[i], chunk);
+    }
+}
+
+// ─── Reset cause ───────────────────────────────────────────
+static void check_reset_cause(void) {
+    led_init();
+    uint32_t csr = RCC->CSR;
+    RCC->CSR |= RCC_CSR_RMVF;
+
+    if (csr & RCC_CSR_IWDGRSTF) { led_blink(2); delay_ms(1000); }
+    if (csr & RCC_CSR_BORRSTF)  { led_blink(3); delay_ms(1000); }
+    if (csr & RCC_CSR_PINRSTF)  { led_blink(4); delay_ms(1000); }
+    if (csr & RCC_CSR_SFTRSTF)  { led_blink(5); delay_ms(1000); }
+}
+
+/* ════════════════════════════════════════════════════════════
+   ▼▼▼ NEW HC-SR04 ULTRASONIC SENSOR CODE (ADDED) ▼▼▼
+   ════════════════════════════════════════════════════════════ */
+
+// ─── HC-SR04 Pinout ────────────────────────────────────────
+//   PA0  →  TRIG  (output)
+//   PA1  →  ECHO  (input)
+#define HCSR04_TRIG_PIN   0
+#define HCSR04_ECHO_PIN   1
+
+// ─── Microsecond delay (HSI = 16 MHz → 16 cycles/µs) ──────
+static void delay_us(uint32_t us) {
+    for (uint32_t i = 0; i < us; i++)
+        for (volatile uint32_t j = 0; j < 4; j++);   // ~16 cycles @ 16 MHz
+}
+
+// ─── HC-SR04 Init ──────────────────────────────────────────
+static void hcsr04_init(void) {
+    RCC->AHB2ENR |= RCC_AHB2ENR_GPIOAEN;
+
+    // PA0 → output (TRIG)
+    GPIOA->MODER &= ~GPIO_MODER_MODE0;
+    GPIOA->MODER |=  GPIO_MODER_MODE0_0;
+    GPIOA->OTYPER &= ~GPIO_OTYPER_OT0;
+    GPIOA->OSPEEDR |= GPIO_OSPEEDR_OSPEED0;
+    GPIOA->ODR   &= ~GPIO_ODR_OD0;    // start low
+
+    // PA1 → input (ECHO)
+    GPIOA->MODER &= ~GPIO_MODER_MODE1;       // 00 = input
+    GPIOA->PUPDR &= ~GPIO_PUPDR_PUPD1;
+    GPIOA->PUPDR |=  GPIO_PUPDR_PUPD1_1;     // pull-down (echo idle low)
+}
+
+// ─── HC-SR04 Read Distance (returns mm, -1 on timeout) ────
+static int32_t hcsr04_read_mm(void) {
+    uint32_t timeout;
+    uint32_t pulse_us;
+
+    // 1. Trigger pulse: 10 µs high
+    GPIOA->ODR |=  GPIO_ODR_OD0;
+    delay_us(10);
+    GPIOA->ODR &= ~GPIO_ODR_OD0;
+
+    // 2. Wait for ECHO rising edge (timeout ~30 ms)
+    timeout = 30000;
+    while (!(GPIOA->IDR & GPIO_IDR_ID1)) {
+        delay_us(1);
+        if (--timeout == 0) return -1;
+    }
+
+    // 3. Measure ECHO high duration (timeout ~38 ms ≈ 6.5 m range)
+    pulse_us = 0;
+    timeout  = 38000;
+    while (GPIOA->IDR & GPIO_IDR_ID1) {
+        delay_us(1);
+        pulse_us++;
+        if (--timeout == 0) return -1;
+    }
+
+    // 4. Convert µs → mm:  d = t_us * 340 / 5800  (sound 340 m/s, round trip)
+    //    ≈ t_us * 0.5862  → use integer math: (t_us * 5862) / 10000
+    return (int32_t)((pulse_us * 5862UL) / 10000UL);
+}
+
+// ─── Simple itoa for display ───────────────────────────────
+static void int_to_str(int32_t val, char *buf) {
+    char tmp[12];
+    int  i = 0;
+    uint32_t u;
+
+    if (val < 0) {
+        buf[0] = '-';
+        buf[1] = '\0';
+        return;
+    }
+    if (val == 0) { buf[0] = '0'; buf[1] = '\0'; return; }
+
+    u = (uint32_t)val;
+    while (u) { tmp[i++] = '0' + (u % 10); u /= 10; }
+    int j = 0;
+    while (i) buf[j++] = tmp[--i];
+    buf[j] = '\0';
+}
+
+/* ════════════════════════════════════════════════════════════
+   ▲▲▲ END OF NEW HC-SR04 CODE ▲▲▲
+   ════════════════════════════════════════════════════════════ */
+
+/* ════════════════════════════════════════════════════════════
+   ▼▼▼ NEW BMP280 CODE (ADDED) ▼▼▼
+   Reuses I2C1 bus already set up for the SSD1306 (PB6/PB7).
+   Default breakout address 0x76 (SDO tied low). If your module
+   ties SDO high, change BMP280_ADDR to 0x77.
+   ════════════════════════════════════════════════════════════ */
+#define BMP280_ADDR       0x76
+#define BMP280_REG_ID     0xD0
+#define BMP280_REG_CALIB  0x88
+#define BMP280_REG_CTRL   0xF4
+#define BMP280_REG_CONFIG 0xF5
+#define BMP280_REG_DATA   0xF7
+
+typedef struct {
+    uint16_t dig_T1;
+    int16_t  dig_T2, dig_T3;
+    uint16_t dig_P1;
+    int16_t  dig_P2, dig_P3, dig_P4, dig_P5, dig_P6, dig_P7, dig_P8, dig_P9;
+} bmp280_calib_t;
+
+static bmp280_calib_t bmp_calib;
+static int32_t        bmp_t_fine;
+
+static void bmp280_read_calib(void) {
+    uint8_t buf[24];
+    i2c_read(BMP280_ADDR, BMP280_REG_CALIB, buf, 24);
+
+    bmp_calib.dig_T1 = (uint16_t)(buf[0]  | (buf[1]  << 8));
+    bmp_calib.dig_T2 = (int16_t) (buf[2]  | (buf[3]  << 8));
+    bmp_calib.dig_T3 = (int16_t) (buf[4]  | (buf[5]  << 8));
+    bmp_calib.dig_P1 = (uint16_t)(buf[6]  | (buf[7]  << 8));
+    bmp_calib.dig_P2 = (int16_t) (buf[8]  | (buf[9]  << 8));
+    bmp_calib.dig_P3 = (int16_t) (buf[10] | (buf[11] << 8));
+    bmp_calib.dig_P4 = (int16_t) (buf[12] | (buf[13] << 8));
+    bmp_calib.dig_P5 = (int16_t) (buf[14] | (buf[15] << 8));
+    bmp_calib.dig_P6 = (int16_t) (buf[16] | (buf[17] << 8));
+    bmp_calib.dig_P7 = (int16_t) (buf[18] | (buf[19] << 8));
+    bmp_calib.dig_P8 = (int16_t) (buf[20] | (buf[21] << 8));
+    bmp_calib.dig_P9 = (int16_t) (buf[22] | (buf[23] << 8));
+}
+
+// Returns 0 on success (chip found, calib loaded, measurement started)
+static uint8_t bmp280_init(void) {
+    uint8_t id = 0;
+    if (i2c_read(BMP280_ADDR, BMP280_REG_ID, &id, 1) != 0 || id != 0x58)
+        return 1;
+
+    bmp280_read_calib();
+
+    // ctrl_meas: osrs_t=001 (x1), osrs_p=011 (x4), mode=11 (normal) → 0x2F
+    uint8_t ctrl_meas[2] = { BMP280_REG_CTRL, 0x2F };
+    i2c_write(BMP280_ADDR, ctrl_meas, 2);
+
+    // config: t_sb=000 (0.5ms), filter=100 (16), spi3w=0 → 0x10
+    uint8_t config[2] = { BMP280_REG_CONFIG, 0x10 };
+    i2c_write(BMP280_ADDR, config, 2);
+
+    return 0;
+}
+
+static void bmp280_read_raw(int32_t *raw_press, int32_t *raw_temp) {
+    uint8_t buf[6];
+    i2c_read(BMP280_ADDR, BMP280_REG_DATA, buf, 6);
+    *raw_press = ((int32_t)buf[0] << 12) | ((int32_t)buf[1] << 4) | (buf[2] >> 4);
+    *raw_temp  = ((int32_t)buf[3] << 12) | ((int32_t)buf[4] << 4) | (buf[5] >> 4);
+}
+
+// Bosch datasheet int32 compensation. Returns temperature in 0.01 degC.
+static int32_t bmp280_compensate_T(int32_t adc_T) {
+    int32_t var1, var2;
+    var1 = ((((adc_T >> 3) - ((int32_t)bmp_calib.dig_T1 << 1))) * ((int32_t)bmp_calib.dig_T2)) >> 11;
+    var2 = (((((adc_T >> 4) - ((int32_t)bmp_calib.dig_T1)) *
+              ((adc_T >> 4) - ((int32_t)bmp_calib.dig_T1))) >> 12) * ((int32_t)bmp_calib.dig_T3)) >> 14;
+    bmp_t_fine = var1 + var2;
+    return (bmp_t_fine * 5 + 128) >> 8;
+}
+
+// Bosch datasheet int32 compensation. Returns pressure in Pa. Call AFTER bmp280_compensate_T.
+static uint32_t bmp280_compensate_P(int32_t adc_P) {
+    int32_t  var1, var2;
+    uint32_t p;
+
+    var1 = (((int32_t)bmp_t_fine) >> 1) - (int32_t)64000;
+    var2 = (((var1 >> 2) * (var1 >> 2)) >> 11) * ((int32_t)bmp_calib.dig_P6);
+    var2 = var2 + ((var1 * ((int32_t)bmp_calib.dig_P5)) << 1);
+    var2 = (var2 >> 2) + (((int32_t)bmp_calib.dig_P4) << 16);
+    var1 = (((bmp_calib.dig_P3 * (((var1 >> 2) * (var1 >> 2)) >> 13)) >> 3) +
+            ((((int32_t)bmp_calib.dig_P2) * var1) >> 1)) >> 18;
+    var1 = ((((32768 + var1)) * ((int32_t)bmp_calib.dig_P1)) >> 15);
+    if (var1 == 0) return 0;   // avoid divide-by-zero
+
+    p = (((uint32_t)(((int32_t)1048576) - adc_P) - (var2 >> 12))) * 3125;
+    if (p < 0x80000000UL) p = (p << 1) / ((uint32_t)var1);
+    else                  p = (p / (uint32_t)var1) * 2;
+
+    var1 = (((int32_t)bmp_calib.dig_P9) * ((int32_t)(((p >> 3) * (p >> 3)) >> 13))) >> 12;
+    var2 = (((int32_t)(p >> 2)) * ((int32_t)bmp_calib.dig_P8)) >> 13;
+    p = (uint32_t)((int32_t)p + ((var1 + var2 + bmp_calib.dig_P7) >> 4));
+    return p;
+}
+/* ▲▲▲ END OF NEW BMP280 CODE ▲▲▲ */
+
+/* ════════════════════════════════════════════════════════════
+   ▼▼▼ NEW HC-05 (USART1) CODE (ADDED) ▼▼▼
+   PA9  → USART1_TX → HC-05 RXD
+   PA10 → USART1_RX → HC-05 TXD  (through a voltage divider — HC-05 RXD is 3.3V, HC-05 TXD is ok into MCU RX)
+   HC-05 default AT-mode baud is 38400, default data-mode baud is 9600.
+   ════════════════════════════════════════════════════════════ */
+static void uart_init(void) {
+    RCC->AHB2ENR |= RCC_AHB2ENR_GPIOAEN;
+    RCC->APB2ENR |= RCC_APB2ENR_USART1EN;
+
+    GPIOA->MODER  &= ~(GPIO_MODER_MODE9 | GPIO_MODER_MODE10);
+    GPIOA->MODER  |=  (GPIO_MODER_MODE9_1 | GPIO_MODER_MODE10_1);   // AF mode
+    GPIOA->AFR[1] &= ~(GPIO_AFRH_AFSEL9 | GPIO_AFRH_AFSEL10);
+    GPIOA->AFR[1] |=  (7U << GPIO_AFRH_AFSEL9_Pos) | (7U << GPIO_AFRH_AFSEL10_Pos); // AF7 = USART1
+    GPIOA->OSPEEDR |= GPIO_OSPEEDR_OSPEED9 | GPIO_OSPEEDR_OSPEED10;
+    GPIOA->PUPDR   &= ~(GPIO_PUPDR_PUPD9 | GPIO_PUPDR_PUPD10);
+    GPIOA->PUPDR   |=  GPIO_PUPDR_PUPD10_0;   // pull-up on RX line
+
+    USART1->CR1 &= ~USART_CR1_UE;
+    USART1->BRR  = 16000000UL / 9600UL;   // HSI16 clocks USART1 (PCLK2 = HCLK = 16 MHz here)
+    USART1->CR1 |= USART_CR1_TE | USART_CR1_RE;
+    USART1->CR1 |= USART_CR1_UE;
+}
+
+static void uart_send_char(char c) {
+    uint32_t timeout = I2C_TIMEOUT;
+    while (!(USART1->ISR & USART_ISR_TXE)) {
+        if (--timeout == 0) return;
+    }
+    USART1->TDR = c;
+}
+
+static void uart_send_string(const char *s) {
+    while (*s) uart_send_char(*s++);
+}
+/* ▲▲▲ END OF NEW HC-05 CODE ▲▲▲ */
+
+// ─── Main ──────────────────────────────────────────────────
+int main(void) {
+
+    check_reset_cause();
+
+    clock_init();
+    i2c_init();
+
+    uint8_t probe[2] = {0x00, 0xAE};
+    if (i2c_write(SSD1306_ADDR, probe, 2) != 0) {
+        while (1) {
+            led_blink(3);
+            delay_ms(800);
+        }
+    }
+    led_blink(1);
+    delay_ms(300);
+
+    ssd1306_init();
+
+    // ── NEW: init HC-SR04 (one added line) ──
+    hcsr04_init();
+
+    // ── NEW: init BMP280 and HC-05 ──
+    uint8_t bmp_ok = (bmp280_init() == 0);
+    uart_init();
+
+    fb_clear();
+    fb_draw_string(0,  0, "HC-SR04 Ready");
+    fb_draw_string(0, 16, "Distance:");
+    if (!bmp_ok) fb_draw_string(0, 8, "BMP280 not found");
+    ssd1306_refresh();
+    delay_ms(500);
+
+    GPIOB->ODR |= GPIO_ODR_OD3;     // keep LED on
+
+    char dist_buf[12];
+    char temp_buf[8];
+    char press_buf[8];
+
+    // ── Main loop: continuously read sensors & update OLED/HC-05 ──
+    while (1) {
+        IWDG->KR = 0xAAAA;           // feed watchdog
+
+        int32_t mm = hcsr04_read_mm();
+
+        // Clear old reading area (lines 32 and 48)
+        for (uint8_t p = 4; p <= 7; p++)
+            for (uint8_t x = 0; x < WIDTH; x++)
+                framebuffer[x + p * WIDTH] = 0;
+
+        if (mm < 0) {
+            fb_draw_string(0, 32, "Out of range");
+            dist_buf[0] = '\0';
+        } else {
+            int_to_str(mm, dist_buf);
+            fb_draw_string(0, 32, dist_buf);
+            fb_draw_string(60, 32, "mm");
+
+            // Also show in cm
+            int32_t cm = mm / 10;
+            char cm_buf[12];
+            int_to_str(cm, cm_buf);
+            fb_draw_string(0, 48, cm_buf);
+            fb_draw_string(60, 48, "cm");
+        }
+
+        // ── NEW: BMP280 read + OLED line 7 (y=56) + HC-05 send ──
+        if (bmp_ok) {
+            int32_t raw_p, raw_t;
+            bmp280_read_raw(&raw_p, &raw_t);
+
+            int32_t  temp_c100 = bmp280_compensate_T(raw_t);   // 0.01 degC
+            uint32_t press_pa  = bmp280_compensate_P(raw_p);   // Pa
+
+            int_to_str(temp_c100 / 100, temp_buf);
+            int_to_str(press_pa / 100, press_buf);             // hPa
+
+            char line[24];
+            uint8_t li = 0;
+            line[li++] = 'T'; line[li++] = ':';
+            for (uint8_t k = 0; temp_buf[k]; k++) line[li++] = temp_buf[k];
+            line[li++] = 'C'; line[li++] = ' ';
+            line[li++] = 'P'; line[li++] = ':';
+            for (uint8_t k = 0; press_buf[k]; k++) line[li++] = press_buf[k];
+            line[li++] = 'h'; line[li] = '\0';
+
+            fb_draw_string(0, 56, line);
+
+            uart_send_string("T:");    uart_send_string(temp_buf);
+            uart_send_string("C P:");  uart_send_string(press_buf);
+            uart_send_string("hPa D:");
+            uart_send_string(dist_buf[0] ? dist_buf : "NA");
+            uart_send_string("mm\r\n");
+        }
+
+        ssd1306_refresh();
+
+        // HC-SR04 needs ≥60 ms between samples
+        delay_ms(100);
+    }
+}
