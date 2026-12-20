@@ -501,11 +501,59 @@ static void uart_send_string(const char *s) {
     while (*s) uart_send_char(*s++);
 }
 
-int main(void) {
-    check_reset_cause();
-    clock_init();
-    i2c_init();
+static void show_distance(int32_t distance_mm, char *distance_text)
+{
+    char cm_text[12];
+    fb_clear_bottom();
 
+    if (distance_mm < 0) {
+        fb_draw_string(0, 32, "Out of range");
+        distance_text[0] = '\0';
+        return;
+    }
+
+    int_to_str(distance_mm, distance_text);
+    fb_draw_string(0, 32, distance_text);
+    fb_draw_string(60, 32, "mm");
+
+    int_to_str(distance_mm / 10, cm_text);
+    fb_draw_string(0, 48, cm_text);
+    fb_draw_string(60, 48, "cm");
+}
+
+static void show_environment(const char *distance_text)
+{
+    int32_t raw_pressure, raw_temperature;
+    char temperature_text[12];
+    char pressure_text[12];
+    char line[32];
+
+    bmp280_read_raw(&raw_pressure, &raw_temperature);
+    int32_t temperature = bmp280_compensate_T(raw_temperature);
+    uint32_t pressure = bmp280_compensate_P(raw_pressure);
+
+    int_to_str(temperature / 100, temperature_text);
+    int_to_str(pressure / 100, pressure_text);
+
+    line[0] = '\0';
+    append_str(line, "T:");
+    append_str(line, temperature_text);
+    append_str(line, "C P:");
+    append_str(line, pressure_text);
+    append_str(line, "h");
+    fb_draw_string(0, 56, line);
+
+    uart_send_string("T:");
+    uart_send_string(temperature_text);
+    uart_send_string("C P:");
+    uart_send_string(pressure_text);
+    uart_send_string("hPa D:");
+    uart_send_string(distance_text[0] ? distance_text : "NA");
+    uart_send_string("mm\r\n");
+}
+
+static void setup_display(void)
+{
     uint8_t probe[2] = {0x00, 0xAE};
     if (i2c_write(SSD1306_ADDR, probe, 2) != 0) {
         while (1) {
@@ -515,74 +563,37 @@ int main(void) {
     }
     led_blink(1);
     delay_ms(300);
-
     ssd1306_init();
-    hcsr04_init();
+}
 
+int main(void)
+{
+    check_reset_cause();
+    clock_init();
+    i2c_init();
+    setup_display();
+    hcsr04_init();
     uint8_t bmp_ok = (bmp280_init() == 0);
     uart_init();
 
     fb_clear();
     fb_draw_string(0, 0, "HC-SR04 Ready");
     fb_draw_string(0, 16, "Distance:");
-    if (!bmp_ok) fb_draw_string(0, 8, "BMP280 not found");
+    if (!bmp_ok)
+        fb_draw_string(0, 8, "BMP280 not found");
     ssd1306_refresh();
     delay_ms(500);
-
     GPIOB->ODR |= GPIO_ODR_OD3;
 
-    char dist_buf[12];
-    char cm_buf[12];
-    char temp_buf[12];
-    char press_buf[12];
-    char line[24];
-
     while (1) {
+        char distance_text[12];
         IWDG->KR = 0xAAAA;
 
-        int32_t mm = hcsr04_read_mm();
+        int32_t distance_mm = hcsr04_read_mm();
+        show_distance(distance_mm, distance_text);
 
-        fb_clear_bottom();
-
-        if (mm < 0) {
-            fb_draw_string(0, 32, "Out of range");
-            dist_buf[0] = '\0';
-        } else {
-            int_to_str(mm, dist_buf);
-            fb_draw_string(0, 32, dist_buf);
-            fb_draw_string(60, 32, "mm");
-
-            int_to_str(mm / 10, cm_buf);
-            fb_draw_string(0, 48, cm_buf);
-            fb_draw_string(60, 48, "cm");
-        }
-
-        if (bmp_ok) {
-            int32_t raw_p, raw_t;
-            bmp280_read_raw(&raw_p, &raw_t);
-
-            int32_t  temp_c100 = bmp280_compensate_T(raw_t);
-            uint32_t press_pa  = bmp280_compensate_P(raw_p);
-
-            int_to_str(temp_c100 / 100, temp_buf);
-            int_to_str(press_pa / 100, press_buf);
-
-            line[0] = '\0';
-            append_str(line, "T:");
-            append_str(line, temp_buf);
-            append_str(line, "C P:");
-            append_str(line, press_buf);
-            append_str(line, "h");
-            fb_draw_string(0, 56, line);
-
-            uart_send_string("T:");
-            uart_send_string(temp_buf);
-            uart_send_string("C P:");
-            uart_send_string(press_buf);
-            uart_send_string("hPa D:");
-            uart_send_string(dist_buf[0] ? dist_buf : "NA");
-            uart_send_string("mm\r\n");
-        }
+        if (bmp_ok)
+            show_environment(distance_text);
 
         ssd1306_refresh();
         delay_ms(100);
