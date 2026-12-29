@@ -1,9 +1,14 @@
 #include "stm32l4xx.h"
+#include "distance_math.h"
+#include "bmp280_math.h"
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdint.h>
 
 #define SSD1306_ADDR  0x3C
 #define WIDTH         128
 #define HEIGHT        64
-#define I2C_TIMEOUT   100000
+#define I2C_TIMEOUT_US 15000U
 #define BMP280_ADDR   0x76
 
 static const uint8_t font5x7[][5] = {
@@ -49,14 +54,24 @@ static const uint8_t oled_init_cmds[] = {
     0x81, 0x7F, 0xD9, 0xF1, 0xDB, 0x40, 0xA4, 0xA6
 };
 
-static void delay_ms(uint32_t ms) {
-    for (uint32_t i = 0; i < ms; i++)
-        for (volatile uint32_t j = 0; j < 4000; j++);
+static void timer_init(void)
+{
+    RCC->APB1ENR1 |= RCC_APB1ENR1_TIM2EN;
+    TIM2->PSC = 15U;
+    TIM2->ARR = 0xFFFFFFFFU;
+    TIM2->EGR = TIM_EGR_UG;
+    TIM2->CR1 = TIM_CR1_CEN;
 }
 
-static void delay_us(uint32_t us) {
-    for (uint32_t i = 0; i < us; i++)
-        for (volatile uint32_t j = 0; j < 4; j++);
+static void delay_us(uint32_t us)
+{
+    uint32_t start = TIM2->CNT;
+    while ((uint32_t)(TIM2->CNT - start) < us) {}
+}
+
+static void delay_ms(uint32_t ms)
+{
+    while (ms--) delay_us(1000U);
 }
 
 static void led_init(void) {
@@ -105,187 +120,162 @@ static void clock_init(void) {
     RCC->CCIPR &= ~RCC_CCIPR_I2C1SEL;
 }
 
-static void i2c_pins_set_alternate(void) {
+static void i2c_pins_set_alternate(void)
+{
     GPIOB->MODER &= ~(GPIO_MODER_MODE6 | GPIO_MODER_MODE7);
-    GPIOB->MODER |=  (GPIO_MODER_MODE6_1 | GPIO_MODER_MODE7_1);
+    GPIOB->MODER |= GPIO_MODER_MODE6_1 | GPIO_MODER_MODE7_1;
     GPIOB->AFR[0] &= ~(GPIO_AFRL_AFSEL6 | GPIO_AFRL_AFSEL7);
-    GPIOB->AFR[0] |=  (4U << GPIO_AFRL_AFSEL6_Pos) | (4U << GPIO_AFRL_AFSEL7_Pos);
+    GPIOB->AFR[0] |= (4U << GPIO_AFRL_AFSEL6_Pos) | (4U << GPIO_AFRL_AFSEL7_Pos);
 }
 
-static void i2c_bus_recovery(void) {
+static bool i2c_wait_line(uint32_t pin)
+{
+    uint32_t start = TIM2->CNT;
+    while (!(GPIOB->IDR & pin))
+        if ((uint32_t)(TIM2->CNT - start) >= I2C_TIMEOUT_US) return false;
+    return true;
+}
+
+static bool i2c_bus_recovery(void)
+{
     I2C1->CR1 &= ~I2C_CR1_PE;
-
+    GPIOB->ODR |= GPIO_ODR_OD6 | GPIO_ODR_OD7;
     GPIOB->MODER &= ~(GPIO_MODER_MODE6 | GPIO_MODER_MODE7);
-    GPIOB->MODER |=  (GPIO_MODER_MODE6_0 | GPIO_MODER_MODE7_0);
-
-    for (int i = 0; i < 9; i++) {
-        GPIOB->ODR |= GPIO_ODR_OD6;
-        delay_ms(2);
+    GPIOB->MODER |= GPIO_MODER_MODE6_0 | GPIO_MODER_MODE7_0;
+    bool ok = i2c_wait_line(GPIO_IDR_ID6);
+    for (int i = 0; ok && i < 9 && !(GPIOB->IDR & GPIO_IDR_ID7); i++) {
         GPIOB->ODR &= ~GPIO_ODR_OD6;
-        delay_ms(2);
+        delay_us(5);
+        GPIOB->ODR |= GPIO_ODR_OD6;
+        ok = i2c_wait_line(GPIO_IDR_ID6);
+        delay_us(5);
     }
-
-    GPIOB->ODR &= ~GPIO_ODR_OD7;
-    GPIOB->ODR |=  GPIO_ODR_OD6;
-    delay_ms(2);
-    GPIOB->ODR |=  GPIO_ODR_OD7;
-    delay_ms(2);
-
+    if (ok) {
+        GPIOB->ODR &= ~GPIO_ODR_OD6;
+        GPIOB->ODR &= ~GPIO_ODR_OD7;
+        delay_us(5);
+        GPIOB->ODR |= GPIO_ODR_OD6;
+        ok = i2c_wait_line(GPIO_IDR_ID6);
+        GPIOB->ODR |= GPIO_ODR_OD7;
+        delay_us(5);
+        ok = ok && (GPIOB->IDR & GPIO_IDR_ID7);
+    }
+    GPIOB->ODR |= GPIO_ODR_OD6 | GPIO_ODR_OD7;
     i2c_pins_set_alternate();
-
     I2C1->CR1 |= I2C_CR1_PE;
-    delay_ms(5);
+    return ok;
 }
 
-static void i2c_init(void) {
-    RCC->AHB2ENR  |= RCC_AHB2ENR_GPIOBEN;
+static void i2c_init(void)
+{
+    RCC->AHB2ENR |= RCC_AHB2ENR_GPIOBEN;
     RCC->APB1ENR1 |= RCC_APB1ENR1_I2C1EN;
-    delay_ms(2);
-
-    i2c_pins_set_alternate();
-    GPIOB->OTYPER  |= GPIO_OTYPER_OT6 | GPIO_OTYPER_OT7;
+    GPIOB->OTYPER |= GPIO_OTYPER_OT6 | GPIO_OTYPER_OT7;
     GPIOB->OSPEEDR |= GPIO_OSPEEDR_OSPEED6 | GPIO_OSPEEDR_OSPEED7;
-    GPIOB->PUPDR   &= ~(GPIO_PUPDR_PUPD6 | GPIO_PUPDR_PUPD7);
-    GPIOB->PUPDR   |=  (GPIO_PUPDR_PUPD6_0 | GPIO_PUPDR_PUPD7_0);
-
-    I2C1->CR1    &= ~I2C_CR1_PE;
+    GPIOB->PUPDR &= ~(GPIO_PUPDR_PUPD6 | GPIO_PUPDR_PUPD7);
+    GPIOB->PUPDR |= GPIO_PUPDR_PUPD6_0 | GPIO_PUPDR_PUPD7_0;
+    i2c_pins_set_alternate();
+    I2C1->CR1 &= ~I2C_CR1_PE;
     I2C1->TIMINGR = 0x30420F13;
-    I2C1->CR1    |= I2C_CR1_PE;
-    delay_ms(2);
-
+    I2C1->CR1 |= I2C_CR1_PE;
     i2c_bus_recovery();
 }
 
-static uint8_t i2c_wait(uint32_t flags) {
-    uint32_t timeout = I2C_TIMEOUT;
-    while (!(I2C1->ISR & flags)) {
-        if (--timeout == 0) return 1;
-    }
-    return 0;
+#define I2C_ERRORS (I2C_ISR_NACKF | I2C_ISR_BERR | I2C_ISR_ARLO | I2C_ISR_OVR)
+#define I2C_CLEAR (I2C_ICR_NACKCF | I2C_ICR_BERRCF | I2C_ICR_ARLOCF | I2C_ICR_OVRCF | I2C_ICR_STOPCF)
+
+static bool i2c_wait(uint32_t flag)
+{
+    uint32_t start = TIM2->CNT;
+    do {
+        uint32_t status = I2C1->ISR;
+        if (status & I2C_ERRORS) return false;
+        if (status & flag) return true;
+    } while ((uint32_t)(TIM2->CNT - start) < I2C_TIMEOUT_US);
+    return false;
 }
 
-static uint8_t i2c_wait_not_busy(void) {
-    uint32_t timeout = I2C_TIMEOUT;
-    while (I2C1->ISR & I2C_ISR_BUSY) {
-        if (--timeout == 0) {
+static bool i2c_begin(void)
+{
+    uint32_t start = TIM2->CNT;
+    while (I2C1->ISR & I2C_ISR_BUSY)
+        if ((uint32_t)(TIM2->CNT - start) >= I2C_TIMEOUT_US) {
             i2c_bus_recovery();
-            return 1;
+            return false;
         }
-    }
-    return 0;
+    I2C1->ICR = I2C_CLEAR;
+    return true;
 }
 
-static void i2c_finish_stop(void) {
-    if (i2c_wait(I2C_ISR_STOPF)) {
-        i2c_bus_recovery();
-        return;
-    }
-    I2C1->ICR |= I2C_ICR_STOPCF;
+static uint8_t i2c_fail(void)
+{
+    I2C1->ICR = I2C_CLEAR;
+    i2c_bus_recovery();
+    return 1;
 }
 
-static uint8_t i2c_write(uint8_t addr, uint8_t *data, uint8_t len) {
-    if (i2c_wait_not_busy()) return 1;
-
-    I2C1->CR2 = (uint32_t)(addr << 1)
-              | ((uint32_t)len << I2C_CR2_NBYTES_Pos)
-              | I2C_CR2_AUTOEND;
-    I2C1->CR2 |= I2C_CR2_START;
-
+static uint8_t i2c_write(uint8_t addr, const uint8_t *data, uint8_t len)
+{
+    if (!len || !i2c_begin()) return 1;
+    I2C1->CR2 = ((uint32_t)addr << 1) | ((uint32_t)len << I2C_CR2_NBYTES_Pos) |
+                I2C_CR2_AUTOEND | I2C_CR2_START;
     for (uint8_t i = 0; i < len; i++) {
-        if (i2c_wait(I2C_ISR_TXIS | I2C_ISR_NACKF)) {
-            I2C1->CR2 |= I2C_CR2_STOP;
-            i2c_finish_stop();
-            return 1;
-        }
-        if (I2C1->ISR & I2C_ISR_NACKF) {
-            I2C1->ICR |= I2C_ICR_NACKCF;
-            i2c_finish_stop();
-            return 1;
-        }
+        if (!i2c_wait(I2C_ISR_TXIS)) return i2c_fail();
         I2C1->TXDR = data[i];
     }
-
-    if (i2c_wait(I2C_ISR_STOPF)) {
-        i2c_bus_recovery();
-        return 1;
-    }
-    I2C1->ICR |= I2C_ICR_STOPCF;
+    if (!i2c_wait(I2C_ISR_STOPF)) return i2c_fail();
+    I2C1->ICR = I2C_ICR_STOPCF;
     return 0;
 }
 
-static uint8_t i2c_read(uint8_t addr, uint8_t reg, uint8_t *buf, uint8_t len) {
-    if (i2c_wait_not_busy()) return 1;
-
-    I2C1->CR2 = (uint32_t)(addr << 1) | (1U << I2C_CR2_NBYTES_Pos);
-    I2C1->CR2 |= I2C_CR2_START;
-
-    if (i2c_wait(I2C_ISR_TXIS | I2C_ISR_NACKF)) {
-        i2c_bus_recovery();
-        return 1;
-    }
-    if (I2C1->ISR & I2C_ISR_NACKF) {
-        I2C1->ICR |= I2C_ICR_NACKCF;
-        i2c_finish_stop();
-        return 1;
-    }
+static uint8_t i2c_read(uint8_t addr, uint8_t reg, uint8_t *buf, uint8_t len)
+{
+    if (!len || !i2c_begin()) return 1;
+    I2C1->CR2 = ((uint32_t)addr << 1) | (1U << I2C_CR2_NBYTES_Pos) | I2C_CR2_START;
+    if (!i2c_wait(I2C_ISR_TXIS)) return i2c_fail();
     I2C1->TXDR = reg;
-
-    if (i2c_wait(I2C_ISR_TC)) {
-        i2c_bus_recovery();
-        return 1;
-    }
-
-    I2C1->CR2 = (uint32_t)(addr << 1)
-              | ((uint32_t)len << I2C_CR2_NBYTES_Pos)
-              | I2C_CR2_RD_WRN
-              | I2C_CR2_AUTOEND;
-    I2C1->CR2 |= I2C_CR2_START;
-
+    if (!i2c_wait(I2C_ISR_TC)) return i2c_fail();
+    I2C1->CR2 = ((uint32_t)addr << 1) | ((uint32_t)len << I2C_CR2_NBYTES_Pos) |
+                I2C_CR2_RD_WRN | I2C_CR2_AUTOEND | I2C_CR2_START;
     for (uint8_t i = 0; i < len; i++) {
-        if (i2c_wait(I2C_ISR_RXNE)) {
-            i2c_bus_recovery();
-            return 1;
-        }
+        if (!i2c_wait(I2C_ISR_RXNE)) return i2c_fail();
         buf[i] = (uint8_t)I2C1->RXDR;
     }
-
-    if (i2c_wait(I2C_ISR_STOPF)) {
-        i2c_bus_recovery();
-        return 1;
-    }
-    I2C1->ICR |= I2C_ICR_STOPCF;
+    if (!i2c_wait(I2C_ISR_STOPF)) return i2c_fail();
+    I2C1->ICR = I2C_ICR_STOPCF;
     return 0;
 }
 
-static void ssd1306_cmd(uint8_t cmd) {
+static bool ssd1306_cmd(uint8_t cmd)
+{
     uint8_t buf[2] = {0x00, cmd};
-    i2c_write(SSD1306_ADDR, buf, 2);
+    return i2c_write(SSD1306_ADDR, buf, 2) == 0;
 }
 
-static void ssd1306_data(uint8_t *data, uint8_t len) {
+static bool ssd1306_data(const uint8_t *data, uint8_t len)
+{
+    if (len > 128U) return false;
     uint8_t buf[129];
     buf[0] = 0x40;
     for (uint8_t i = 0; i < len; i++) buf[i + 1] = data[i];
-    i2c_write(SSD1306_ADDR, buf, len + 1);
+    return i2c_write(SSD1306_ADDR, buf, len + 1U) == 0;
 }
 
-static void ssd1306_init(void) {
-    delay_ms(500);
-
+static bool ssd1306_init(void)
+{
     for (uint8_t i = 0; i < sizeof(oled_init_cmds); i++)
-        ssd1306_cmd(oled_init_cmds[i]);
-
-    delay_ms(100);
-    ssd1306_cmd(0xAF);
-    delay_ms(100);
+        if (!ssd1306_cmd(oled_init_cmds[i])) return false;
+    return ssd1306_cmd(0xAF);
 }
 
-static void ssd1306_refresh(void) {
-    ssd1306_cmd(0x21); ssd1306_cmd(0x00); ssd1306_cmd(WIDTH - 1);
-    ssd1306_cmd(0x22); ssd1306_cmd(0x00); ssd1306_cmd(0x07);
-
+static bool ssd1306_refresh(void)
+{
+    const uint8_t position[] = {0x21, 0, WIDTH - 1, 0x22, 0, 7};
+    for (uint8_t i = 0; i < sizeof(position); i++)
+        if (!ssd1306_cmd(position[i])) return false;
     for (uint16_t i = 0; i < sizeof(framebuffer); i += 128)
-        ssd1306_data(&framebuffer[i], 128);
+        if (!ssd1306_data(&framebuffer[i], 128)) return false;
+    return true;
 }
 
 static void fb_clear(void) {
@@ -300,6 +290,7 @@ static void fb_clear_bottom(void) {
 }
 
 static void fb_draw_char(uint8_t x, uint8_t y, char c) {
+    if (y >= HEIGHT || x >= WIDTH) return;
     if (c < 32 || c > 126) c = '?';
     uint8_t index = c - 32;
     uint8_t page  = y / 8;
@@ -320,36 +311,18 @@ static void fb_draw_string(uint8_t x, uint8_t y, const char *str) {
     }
 }
 
-static void int_to_str(int32_t val, char *buf) {
-    if (val < 0) {
-        buf[0] = '-';
-        buf[1] = '\0';
-        return;
-    }
-    if (val == 0) {
-        buf[0] = '0';
-        buf[1] = '\0';
-        return;
-    }
-
-    char tmp[12];
-    int count = 0;
-    uint32_t n = (uint32_t)val;
-
-    while (n > 0) {
-        tmp[count++] = '0' + (n % 10);
-        n /= 10;
-    }
-
-    int pos = 0;
-    while (count > 0) buf[pos++] = tmp[--count];
-    buf[pos] = '\0';
-}
-
-static void append_str(char *dest, const char *src) {
-    while (*dest) dest++;
-    while (*src) *dest++ = *src++;
-    *dest = '\0';
+static void int_to_str(int32_t val, char *buf)
+{
+    uint32_t n = val < 0 ? 0U - (uint32_t)val : (uint32_t)val;
+    if (val < 0) *buf++ = '-';
+    char reversed[10];
+    unsigned count = 0;
+    do {
+        reversed[count++] = (char)('0' + n % 10U);
+        n /= 10U;
+    } while (n);
+    while (count) *buf++ = reversed[--count];
+    *buf = '\0';
 }
 
 static void hcsr04_init(void) {
@@ -366,43 +339,33 @@ static void hcsr04_init(void) {
     GPIOA->PUPDR |=  GPIO_PUPDR_PUPD1_1;
 }
 
-static int32_t hcsr04_read_mm(void) {
-    uint32_t timeout;
-    uint32_t pulse_us = 0;
-
+static int32_t hcsr04_read_mm(void)
+{
+    if (GPIOA->IDR & GPIO_IDR_ID1) return -1;
+    GPIOA->ODR &= ~GPIO_ODR_OD0;
+    delay_us(2);
     GPIOA->ODR |= GPIO_ODR_OD0;
     delay_us(10);
     GPIOA->ODR &= ~GPIO_ODR_OD0;
 
-    timeout = 30000;
-    while (!(GPIOA->IDR & GPIO_IDR_ID1)) {
-        delay_us(1);
-        if (--timeout == 0) return -1;
-    }
+    uint32_t start = TIM2->CNT;
+    while (!(GPIOA->IDR & GPIO_IDR_ID1))
+        if ((uint32_t)(TIM2->CNT - start) >= 30000U) return -1;
 
-    timeout = 38000;
-    while (GPIOA->IDR & GPIO_IDR_ID1) {
-        delay_us(1);
-        pulse_us++;
-        if (--timeout == 0) return -1;
-    }
+    start = TIM2->CNT;
+    while (GPIOA->IDR & GPIO_IDR_ID1)
+        if ((uint32_t)(TIM2->CNT - start) >= 38000U) return -1;
 
-    return (int32_t)((pulse_us * 5862UL) / 10000UL);
+    uint32_t pulse_us = TIM2->CNT - start;
+    return echo_to_mm(pulse_us);
 }
-
-typedef struct {
-    uint16_t T1;
-    int16_t  T2, T3;
-    uint16_t P1;
-    int16_t  P2, P3, P4, P5, P6, P7, P8, P9;
-} bmp280_calib_t;
 
 static bmp280_calib_t bmp_calib;
 static int32_t bmp_t_fine;
 
-static void bmp280_read_calib(void) {
+static bool bmp280_read_calib(void) {
     uint8_t b[24];
-    i2c_read(BMP280_ADDR, 0x88, b, 24);
+    if (i2c_read(BMP280_ADDR, 0x88, b, 24)) return false;
 
     bmp_calib.T1 = (uint16_t)(b[0]  | (b[1]  << 8));
     bmp_calib.T2 = (int16_t) (b[2]  | (b[3]  << 8));
@@ -416,59 +379,42 @@ static void bmp280_read_calib(void) {
     bmp_calib.P7 = (int16_t) (b[18] | (b[19] << 8));
     bmp_calib.P8 = (int16_t) (b[20] | (b[21] << 8));
     bmp_calib.P9 = (int16_t) (b[22] | (b[23] << 8));
+    return bmp_calib.T1 != 0 && bmp_calib.P1 != 0 && bmp_calib.T1 != 0xFFFFU && bmp_calib.P1 != 0xFFFFU;
 }
 
-static uint8_t bmp280_init(void) {
-    uint8_t id = 0;
-    if (i2c_read(BMP280_ADDR, 0xD0, &id, 1) != 0 || id != 0x58)
-        return 1;
+static bool bmp280_init(void)
+{
+    uint8_t id = 0, status;
+    if (i2c_read(BMP280_ADDR, 0xD0, &id, 1) || id != 0x58) return false;
+    uint32_t start = TIM2->CNT;
+    do {
+        if (i2c_read(BMP280_ADDR, 0xF3, &status, 1)) return false;
+        if ((uint32_t)(TIM2->CNT - start) >= 100000U) return false;
+    } while (status & 1U);
+    if (!bmp280_read_calib()) return false;
 
-    bmp280_read_calib();
-
-    uint8_t ctrl[2]   = {0xF4, 0x2F};
-    uint8_t config[2] = {0xF5, 0x10};
-    i2c_write(BMP280_ADDR, ctrl, 2);
-    i2c_write(BMP280_ADDR, config, 2);
-    return 0;
+    const uint8_t sleep[] = {0xF4, 0x2C};
+    const uint8_t config[] = {0xF5, 0x10};
+    const uint8_t normal[] = {0xF4, 0x2F};
+    if (i2c_write(BMP280_ADDR, sleep, 2)) return false;
+    start = TIM2->CNT;
+    do {
+        if (i2c_read(BMP280_ADDR, 0xF3, &status, 1)) return false;
+        if ((uint32_t)(TIM2->CNT - start) >= 100000U) return false;
+    } while (status & 8U);
+    if (i2c_write(BMP280_ADDR, config, 2) ||
+        i2c_write(BMP280_ADDR, normal, 2)) return false;
+    delay_ms(50);
+    return true;
 }
 
-static void bmp280_read_raw(int32_t *raw_press, int32_t *raw_temp) {
+static bool bmp280_read_raw(int32_t *raw_press, int32_t *raw_temp)
+{
     uint8_t b[6];
-    i2c_read(BMP280_ADDR, 0xF7, b, 6);
+    if (i2c_read(BMP280_ADDR, 0xF7, b, 6)) return false;
     *raw_press = ((int32_t)b[0] << 12) | ((int32_t)b[1] << 4) | (b[2] >> 4);
-    *raw_temp  = ((int32_t)b[3] << 12) | ((int32_t)b[4] << 4) | (b[5] >> 4);
-}
-
-static int32_t bmp280_compensate_T(int32_t adc_T) {
-    int32_t var1, var2;
-    var1 = ((((adc_T >> 3) - ((int32_t)bmp_calib.T1 << 1))) * ((int32_t)bmp_calib.T2)) >> 11;
-    var2 = (((((adc_T >> 4) - ((int32_t)bmp_calib.T1)) *
-              ((adc_T >> 4) - ((int32_t)bmp_calib.T1))) >> 12) * ((int32_t)bmp_calib.T3)) >> 14;
-    bmp_t_fine = var1 + var2;
-    return (bmp_t_fine * 5 + 128) >> 8;
-}
-
-static uint32_t bmp280_compensate_P(int32_t adc_P) {
-    int32_t  var1, var2;
-    uint32_t p;
-
-    var1 = (((int32_t)bmp_t_fine) >> 1) - (int32_t)64000;
-    var2 = (((var1 >> 2) * (var1 >> 2)) >> 11) * ((int32_t)bmp_calib.P6);
-    var2 = var2 + ((var1 * ((int32_t)bmp_calib.P5)) << 1);
-    var2 = (var2 >> 2) + (((int32_t)bmp_calib.P4) << 16);
-    var1 = (((bmp_calib.P3 * (((var1 >> 2) * (var1 >> 2)) >> 13)) >> 3) +
-            ((((int32_t)bmp_calib.P2) * var1) >> 1)) >> 18;
-    var1 = ((((32768 + var1)) * ((int32_t)bmp_calib.P1)) >> 15);
-    if (var1 == 0) return 0;
-
-    p = (((uint32_t)(((int32_t)1048576) - adc_P) - (var2 >> 12))) * 3125;
-    if (p < 0x80000000UL) p = (p << 1) / ((uint32_t)var1);
-    else                  p = (p / (uint32_t)var1) * 2;
-
-    var1 = (((int32_t)bmp_calib.P9) * ((int32_t)(((p >> 3) * (p >> 3)) >> 13))) >> 12;
-    var2 = (((int32_t)(p >> 2)) * ((int32_t)bmp_calib.P8)) >> 13;
-    p = (uint32_t)((int32_t)p + ((var1 + var2 + bmp_calib.P7) >> 4));
-    return p;
+    *raw_temp = ((int32_t)b[3] << 12) | ((int32_t)b[4] << 4) | (b[5] >> 4);
+    return *raw_press != 0x80000 && *raw_temp != 0x80000;
 }
 
 static void uart_init(void) {
@@ -490,9 +436,9 @@ static void uart_init(void) {
 }
 
 static void uart_send_char(char c) {
-    uint32_t timeout = I2C_TIMEOUT;
+    uint32_t start = TIM2->CNT;
     while (!(USART1->ISR & USART_ISR_TXE)) {
-        if (--timeout == 0) return;
+        if ((uint32_t)(TIM2->CNT - start) >= 20000U) return;
     }
     USART1->TDR = c;
 }
@@ -521,81 +467,64 @@ static void show_distance(int32_t distance_mm, char *distance_text)
     fb_draw_string(60, 48, "cm");
 }
 
-static void show_environment(const char *distance_text)
+static bool show_environment(void)
 {
     int32_t raw_pressure, raw_temperature;
-    char temperature_text[12];
-    char pressure_text[12];
+    if (!bmp280_read_raw(&raw_pressure, &raw_temperature)) return false;
+
+    int32_t temperature = bmp280_temperature(&bmp_calib, raw_temperature, &bmp_t_fine);
+    if (temperature < -4000 || temperature > 8500) return false;
+    uint32_t pressure = bmp280_pressure(&bmp_calib, raw_pressure, bmp_t_fine);
+    if (pressure < 30000U || pressure > 110000U) return false;
+
     char line[32];
-
-    bmp280_read_raw(&raw_pressure, &raw_temperature);
-    int32_t temperature = bmp280_compensate_T(raw_temperature);
-    uint32_t pressure = bmp280_compensate_P(raw_pressure);
-
-    int_to_str(temperature / 100, temperature_text);
-    int_to_str(pressure / 100, pressure_text);
-
-    line[0] = '\0';
-    append_str(line, "T:");
-    append_str(line, temperature_text);
-    append_str(line, "C P:");
-    append_str(line, pressure_text);
-    append_str(line, "h");
+    snprintf(line, sizeof(line), "T:%ld C P:%lu hPa",
+             (long)(temperature / 100), (unsigned long)(pressure / 100U));
     fb_draw_string(0, 56, line);
-
-    uart_send_string("T:");
-    uart_send_string(temperature_text);
-    uart_send_string("C P:");
-    uart_send_string(pressure_text);
-    uart_send_string("hPa D:");
-    uart_send_string(distance_text[0] ? distance_text : "NA");
-    uart_send_string("mm\r\n");
-}
-
-static void setup_display(void)
-{
-    uint8_t probe[2] = {0x00, 0xAE};
-    if (i2c_write(SSD1306_ADDR, probe, 2) != 0) {
-        while (1) {
-            led_blink(3);
-            delay_ms(800);
-        }
-    }
-    led_blink(1);
-    delay_ms(300);
-    ssd1306_init();
+    uart_send_string(line);
+    return true;
 }
 
 int main(void)
 {
-    check_reset_cause();
     clock_init();
+    timer_init();
+    check_reset_cause();
     i2c_init();
-    setup_display();
     hcsr04_init();
-    uint8_t bmp_ok = (bmp280_init() == 0);
     uart_init();
 
-    fb_clear();
-    fb_draw_string(0, 0, "HC-SR04 Ready");
-    fb_draw_string(0, 16, "Distance:");
-    if (!bmp_ok)
-        fb_draw_string(0, 8, "BMP280 not found");
-    ssd1306_refresh();
-    delay_ms(500);
-    GPIOB->ODR |= GPIO_ODR_OD3;
+    bool oled_ok = false;
+    bool bmp_ok = false;
+    uint32_t last_retry = TIM2->CNT - 2000000U;
 
     while (1) {
-        char distance_text[12];
-        IWDG->KR = 0xAAAA;
+        if ((uint32_t)(TIM2->CNT - last_retry) >= 2000000U) {
+            if (!oled_ok) oled_ok = ssd1306_init();
+            if (!bmp_ok) bmp_ok = bmp280_init();
+            last_retry = TIM2->CNT;
+        }
 
         int32_t distance_mm = hcsr04_read_mm();
+        char distance_text[12];
+        fb_clear();
+        fb_draw_string(0, 0, "SENSOR MONITOR");
+        fb_draw_string(0, 16, "Distance:");
         show_distance(distance_mm, distance_text);
 
-        if (bmp_ok)
-            show_environment(distance_text);
+        if (!bmp_ok || !show_environment()) {
+            bmp_ok = false;
+            fb_draw_string(0, 56, "BMP280: NA");
+            uart_send_string("BMP280:NA");
+        }
 
-        ssd1306_refresh();
+        uart_send_string(" D:");
+        uart_send_string(distance_text[0] ? distance_text : "NA");
+        uart_send_string("mm\r\n");
+
+        if (oled_ok) oled_ok = ssd1306_refresh();
+        GPIOB->ODR ^= GPIO_ODR_OD3;
         delay_ms(100);
     }
 }
+
