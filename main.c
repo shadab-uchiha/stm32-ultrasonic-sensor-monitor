@@ -74,33 +74,6 @@ static void delay_ms(uint32_t ms)
     while (ms--) delay_us(1000U);
 }
 
-static void led_init(void) {
-    RCC->AHB2ENR |= RCC_AHB2ENR_GPIOBEN;
-    GPIOB->MODER &= ~GPIO_MODER_MODE3;
-    GPIOB->MODER |=  GPIO_MODER_MODE3_0;
-    GPIOB->ODR   &= ~GPIO_ODR_OD3;
-}
-
-static void led_blink(int count) {
-    for (int i = 0; i < count; i++) {
-        GPIOB->ODR |= GPIO_ODR_OD3;
-        for (volatile uint32_t j = 0; j < 400000; j++);
-        GPIOB->ODR &= ~GPIO_ODR_OD3;
-        for (volatile uint32_t j = 0; j < 400000; j++);
-    }
-}
-
-static void check_reset_cause(void) {
-    led_init();
-    uint32_t csr = RCC->CSR;
-    RCC->CSR |= RCC_CSR_RMVF;
-
-    if (csr & RCC_CSR_IWDGRSTF) { led_blink(2); delay_ms(1000); }
-    if (csr & RCC_CSR_BORRSTF)  { led_blink(3); delay_ms(1000); }
-    if (csr & RCC_CSR_PINRSTF)  { led_blink(4); delay_ms(1000); }
-    if (csr & RCC_CSR_SFTRSTF)  { led_blink(5); delay_ms(1000); }
-}
-
 static void clock_init(void) {
     RCC->APB1ENR1 |= RCC_APB1ENR1_PWREN;
     PWR->CR1 &= ~PWR_CR1_VOS;
@@ -489,7 +462,10 @@ int main(void)
 {
     clock_init();
     timer_init();
-    check_reset_cause();
+    RCC->AHB2ENR |= RCC_AHB2ENR_GPIOBEN;
+    GPIOB->MODER &= ~GPIO_MODER_MODE3;
+    GPIOB->MODER |=  GPIO_MODER_MODE3_0;
+    GPIOB->ODR   &= ~GPIO_ODR_OD3;
     i2c_init();
     hcsr04_init();
     uart_init();

@@ -26,20 +26,14 @@ Create a STM32CubeIDE project for STM32L432KC, include CMSIS startup/device file
 
 Host-side calculation test: `gcc -std=c11 -Wall -Wextra -Werror test_sensor_math.c -o test_sensor_math && ./test_sensor_math`.
 
-## Explain it in an interview
-
-TIM2 counts microseconds while the ultrasonic echo is high. The distance is half the distance travelled by sound. I2C reads the BMP280 calibration and sensor registers and sends the OLED framebuffer. If either I2C device fails, the firmware reports the error and keeps measuring distance.
-
 ## Bench evidence
 
-![Original project photo 1](image%201.jpeg)
-![Original project photo 2](image%202.jpeg)
+![Original project photo 1](media/image-1.jpeg)
+![Original project photo 2](media/image-2.jpeg)
 
-[Original project video](video.mp4)
+[Original project video](media/video.mp4)
 
-The photos and video document the earlier prototype. The revised timer-based source is not yet verified on the physical board. Measure known distances (10, 50 and 100 cm), compare temperature/pressure against a reference, and unplug each I2C device to test recovery before claiming accuracy.
-
-The source implements distance monitoring, not gesture recognition.
+The photos and video document the earlier prototype. The revised timer-based source has not been verified on the physical board (hardware has been dismantled). Known-distance checks (10, 50 and 100 cm), reference temperature/pressure comparison, and I2C unplug recovery have not been run.
 
 Mohamed Shadab Raza S
 
