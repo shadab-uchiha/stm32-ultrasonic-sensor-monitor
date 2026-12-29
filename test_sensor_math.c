@@ -1,4 +1,5 @@
 #include <assert.h>
+#include "echo.h"
 #include <stdint.h>
 #include "distance_math.h"
 #include "bmp280_math.h"
@@ -32,5 +33,15 @@ int main(void)
     assert(bmp280_pressure(&c, 415148, 436001) == 0);
     c.P1 = 0;
     assert(bmp280_pressure(&c, 415148, fine) == 0);
+    echo_sample e = {ECHO_RISE, UINT32_MAX - 9U, -1};
+    echo_poll(&e, UINT32_MAX - 5U, true);
+    echo_poll(&e, 994U, false);
+    assert(e.phase == ECHO_DONE && e.distance_mm == 172);
+    e = (echo_sample){ECHO_RISE, 0, -1};
+    echo_poll(&e, 30000U, false);
+    assert(e.phase == ECHO_DONE && e.distance_mm == -1);
+    e = (echo_sample){ECHO_FALL, 0, -1};
+    echo_poll(&e, 38000U, true);
+    assert(e.phase == ECHO_DONE && e.distance_mm == -1);
     return 0;
 }
