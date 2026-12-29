@@ -14,7 +14,7 @@ Use 3.3 V I2C pull-ups and suitable signal levels. Reduce the 5 V HC-SR04 echo t
 
 ## Firmware
 
-- HSI16 and TIM2: 1 MHz, 32-bit free-running timer for microsecond echo measurement and delays.
+- HSI16 and TIM2: 1 MHz, 32-bit free-running timer for timer-based pulse-width measurement using GPIO polling and short trigger delays.
 - Distance: echo pulse duration × 343 m/s ÷ 2 (nominal room-temperature sound speed). Reject timeout and values outside 20–4000 mm.
 - BMP280: calibration read, temperature and pressure compensation; failed reads are reported as NA.
 - SSD1306: 1024-byte framebuffer; I2C timeouts, error flags and open-drain bus recovery.
@@ -22,9 +22,27 @@ Use 3.3 V I2C pull-ups and suitable signal levels. Reduce the 5 V HC-SR04 echo t
 
 ## Build
 
-Create a STM32CubeIDE project for STM32L432KC, include CMSIS startup/device files, and copy [main.c](main.c) into Core/Src and distance_math.h and bmp280_math.h into Core/Inc. Use the normal flash linker script and CMSIS device header. No HAL or RTOS is required by this application source.
+With Arm GCC/newlib, GNU Make and STM32CubeL4 V1.18.2 installed, run the following from the repository root. The Cube path should contain no spaces.
 
-Host-side calculation test: `gcc -std=c11 -Wall -Wextra -Werror test_sensor_math.c -o test_sensor_math && ./test_sensor_math`.
+```sh
+make CUBE=/path/to/STM32Cube_FW_L4_V1.18.2
+python verify_images.py
+python host_tests.py
+```
+
+The linker places the vector table at 0x08000000. Build outputs include an ELF, BIN and linker map. Host tests use GCC, gcov and Python 3.11.
+
+```mermaid
+flowchart LR
+    Trigger --> Rise[Poll PA1 for rise] --> Fall[Poll PA1 for fall]
+    Fall --> Report[Distance or timeout]
+    Report --> Sensors[Read BMP280 and refresh available display]
+    Sensors --> UART
+```
+
+The main loop polls the echo without servicing I2C or UART in the capture interval. A timeout ends the sample. The manager continues distance telemetry when a device is absent and retries initialization every two seconds. Separate modules own the timer and UART, I2C transactions, ultrasonic timing, BMP280 compensation and display framebuffer. Tests check the Bosch reference vector, wraparound, missing edges, disconnected device responses and clipped glyphs. Electrical recovery and the minimum measurable pulse still need board validation.
+
+[Bosch compensation example, section 3.12](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bmp280-ds001.pdf)
 
 ## Bench evidence
 
@@ -36,4 +54,3 @@ Host-side calculation test: `gcc -std=c11 -Wall -Wextra -Werror test_sensor_math
 The photos and video document the earlier prototype. The revised timer-based source has not been verified on the physical board (hardware has been dismantled). Known-distance checks (10, 50 and 100 cm), reference temperature/pressure comparison, and I2C unplug recovery have not been run.
 
 Mohamed Shadab Raza S
-
