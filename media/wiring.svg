@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 824" width="1000" height="824" font-family="Arial, sans-serif"><title>NUCLEO-L432KC wiring and ECHO voltage divider</title>
+<rect x="0" y="0" width="1000" height="824" rx="13" fill="#f7fafc"/>
+<text x="30" y="44" font-size="29" font-weight="700" text-anchor="start" fill="#14314b">NUCLEO-L432KC   /   Wiring guide</text>
+<rect x="30" y="73" width="245" height="690" rx="13" fill="#14314b"/>
+<text x="52" y="112" font-size="25" font-weight="700" text-anchor="start" fill="white">STM32</text>
+<rect x="711" y="73" width="260" height="252" rx="13" fill="#e0ecf4"/>
+<text x="732" y="105" font-size="21" font-weight="700" text-anchor="start" fill="#14314b">HC-SR04</text>
+<rect x="711" y="343" width="260" height="132" rx="13" fill="#e0ecf4"/>
+<text x="732" y="375" font-size="21" font-weight="700" text-anchor="start" fill="#14314b">BMP280  ·  0x76</text>
+<rect x="711" y="495" width="260" height="132" rx="13" fill="#e0ecf4"/>
+<text x="732" y="527" font-size="21" font-weight="700" text-anchor="start" fill="#14314b">SSD1306  ·  0x3C</text>
+<rect x="711" y="647" width="260" height="116" rx="13" fill="#e0ecf4"/>
+<text x="732" y="679" font-size="21" font-weight="700" text-anchor="start" fill="#14314b">USB–UART  ·  3.3 V</text>
+<text x="251" y="146" font-size="20" font-weight="600" text-anchor="end" fill="white">5 V</text>
+<text x="734" y="146" font-size="19" font-weight="600" text-anchor="start" fill="#14314b">VCC</text>
+<path d="M275 139 H711" stroke="#be382c" stroke-width="3.5" fill="none" stroke-linejoin="round"/>
+<circle cx="275" cy="139" r="5" fill="#be382c"/>
+<circle cx="711" cy="139" r="5" fill="#be382c"/>
+<text x="251" y="185" font-size="20" font-weight="600" text-anchor="end" fill="white">A0  /  PA0</text>
+<text x="734" y="185" font-size="19" font-weight="600" text-anchor="start" fill="#14314b">TRIG</text>
+<path d="M275 178 H711" stroke="#00796b" stroke-width="3.5" fill="none" stroke-linejoin="round"/>
+<circle cx="275" cy="178" r="5" fill="#00796b"/>
+<circle cx="711" cy="178" r="5" fill="#00796b"/>
+<text x="251" y="224" font-size="20" font-weight="600" text-anchor="end" fill="white">A1  /  PA1</text>
+<text x="734" y="224" font-size="19" font-weight="600" text-anchor="start" fill="#14314b">ECHO</text>
+<path d="M275 217 H711" stroke="#8042af" stroke-width="3.5" fill="none" stroke-linejoin="round"/>
+<circle cx="275" cy="217" r="5" fill="#8042af"/>
+<circle cx="711" cy="217" r="5" fill="#8042af"/>
+<text x="251" y="306" font-size="20" font-weight="600" text-anchor="end" fill="white">GND</text>
+<text x="734" y="306" font-size="19" font-weight="600" text-anchor="start" fill="#14314b">GND</text>
+<path d="M275 299 H711" stroke="#526378" stroke-width="3.5" fill="none" stroke-linejoin="round"/>
+<circle cx="275" cy="299" r="5" fill="#526378"/>
+<circle cx="711" cy="299" r="5" fill="#526378"/>
+<rect x="543" y="203" width="104" height="28" rx="13" fill="#8042af"/>
+<text x="595" y="223" font-size="17" font-weight="700" text-anchor="middle" fill="white">2.2 kΩ</text>
+<path d="M432 217 V299" stroke="#8042af" stroke-width="3.5" fill="none" stroke-linejoin="round"/>
+<circle cx="432" cy="217" r="6" fill="#8042af"/>
+<circle cx="432" cy="299" r="6" fill="#526378"/>
+<rect x="420" y="232" width="24" height="52" rx="13" fill="#8042af"/>
+<text x="455" y="265" font-size="18" font-weight="700" text-anchor="start" fill="#8042af">3.3 kΩ</text>
+<text x="310" y="207" font-size="17" font-weight="700" text-anchor="start" fill="#8042af">≈ 3.0 V</text>
+<text x="251" y="408" font-size="20" font-weight="600" text-anchor="end" fill="white">D5  /  PB6</text>
+<text x="734" y="408" font-size="19" font-weight="600" text-anchor="start" fill="#14314b">SCL</text>
+<path d="M275 401 H711" stroke="#245fb9" stroke-width="3.5" fill="none" stroke-linejoin="round"/>
+<circle cx="275" cy="401" r="5" fill="#245fb9"/>
+<circle cx="711" cy="401" r="5" fill="#245fb9"/>
+<text x="475" y="391" font-size="16" font-weight="700" text-anchor="start" fill="#245fb9">I2C1   SCL</text>
+<text x="251" y="560" font-size="20" font-weight="600" text-anchor="end" fill="white">D5  /  PB6</text>
+<text x="734" y="560" font-size="19" font-weight="600" text-anchor="start" fill="#14314b">SCL</text>
+<path d="M275 553 H711" stroke="#245fb9" stroke-width="3.5" fill="none" stroke-linejoin="round"/>
+<circle cx="275" cy="553" r="5" fill="#245fb9"/>
+<circle cx="711" cy="553" r="5" fill="#245fb9"/>
+<text x="475" y="543" font-size="16" font-weight="700" text-anchor="start" fill="#245fb9">Same SCL pin</text>
+<text x="251" y="445" font-size="20" font-weight="600" text-anchor="end" fill="white">D4  /  PB7</text>
+<text x="734" y="445" font-size="19" font-weight="600" text-anchor="start" fill="#14314b">SDA</text>
+<path d="M275 438 H711" stroke="#00796b" stroke-width="3.5" fill="none" stroke-linejoin="round"/>
+<circle cx="275" cy="438" r="5" fill="#00796b"/>
+<circle cx="711" cy="438" r="5" fill="#00796b"/>
+<text x="475" y="428" font-size="16" font-weight="700" text-anchor="start" fill="#00796b">I2C1   SDA</text>
+<text x="251" y="597" font-size="20" font-weight="600" text-anchor="end" fill="white">D4  /  PB7</text>
+<text x="734" y="597" font-size="19" font-weight="600" text-anchor="start" fill="#14314b">SDA</text>
+<path d="M275 590 H711" stroke="#00796b" stroke-width="3.5" fill="none" stroke-linejoin="round"/>
+<circle cx="275" cy="590" r="5" fill="#00796b"/>
+<circle cx="711" cy="590" r="5" fill="#00796b"/>
+<text x="475" y="580" font-size="16" font-weight="700" text-anchor="start" fill="#00796b">Same SDA pin</text>
+<text x="733" y="462" font-size="16" font-weight="600" text-anchor="start" fill="#526378">VCC → 3.3 V    GND → GND</text>
+<text x="733" y="614" font-size="16" font-weight="600" text-anchor="start" fill="#526378">VCC → 3.3 V    GND → GND</text>
+<text x="251" y="713" font-size="20" font-weight="600" text-anchor="end" fill="white">D1  /  PA9  TX</text>
+<text x="734" y="713" font-size="19" font-weight="600" text-anchor="start" fill="#14314b">RX</text>
+<path d="M275 706 H711" stroke="#245fb9" stroke-width="3.5" fill="none" stroke-linejoin="round"/>
+<circle cx="275" cy="706" r="5" fill="#245fb9"/>
+<circle cx="711" cy="706" r="5" fill="#245fb9"/>
+<text x="251" y="748" font-size="20" font-weight="600" text-anchor="end" fill="white">GND</text>
+<text x="734" y="748" font-size="19" font-weight="600" text-anchor="start" fill="#14314b">GND</text>
+<path d="M275 741 H711" stroke="#526378" stroke-width="3.5" fill="none" stroke-linejoin="round"/>
+<circle cx="275" cy="741" r="5" fill="#526378"/>
+<circle cx="711" cy="741" r="5" fill="#526378"/>
+<text x="30" y="800" font-size="19" font-weight="600" text-anchor="start" fill="#14314b">Use a common ground. Both I2C modules share D5 and D4. Pull SCL and SDA up to 3.3 V only.</text>
+</svg>
