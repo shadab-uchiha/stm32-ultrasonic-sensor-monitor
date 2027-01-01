@@ -1,4 +1,6 @@
-#include "display.h"
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
 #include <assert.h>
 #include <string.h>
 
@@ -20,6 +22,7 @@ uint8_t i2c_write(uint8_t address, const uint8_t *data, uint8_t length)
     return 0;
 }
 
+/* Include monitored functions here */
 int main(void)
 {
     fail_at = 1;

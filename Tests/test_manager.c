@@ -1,7 +1,6 @@
-#include "sensor_manager.h"
-#include "bmp280.h"
-#include "display.h"
-#include "peripherals.h"
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
 #include <assert.h>
 #include <string.h>
 
@@ -27,6 +26,7 @@ void uart_send_string(const char *str)
     strcat(uart, str);
 }
 
+/* Include monitored functions here */
 int main(void)
 {
     sensor_manager devices = {0};
